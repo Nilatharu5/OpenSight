@@ -7,15 +7,20 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "ultralytics"], check=True)
+if not os.environ.get("NO_PIP"):
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "ultralytics"], check=True)
 
 import csv
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from ultralytics import YOLO
 
-WORK = Path("/kaggle/working")
-TMP = Path("/kaggle/temp")
+WORK = Path(os.environ.get("WORK_DIR", "/kaggle/working"))
+TMP = Path(os.environ.get("TMP_DIR", "/kaggle/temp"))
+WORK.mkdir(parents=True, exist_ok=True)
+TMP.mkdir(parents=True, exist_ok=True)
+INPUT = os.environ.get("INPUT_DIR", "/kaggle/input")
+DEVICE = [int(x) for x in os.environ.get("DEVICES", "0,1").split(",")]
 DS = TMP / "opensight_ds"
 PER_CLASS = int(os.environ.get("PER_CLASS", "2000"))
 EPOCHS = int(os.environ.get("EPOCHS", "80"))
@@ -116,7 +121,7 @@ for split, (url, folder, per_class) in SOURCES.items():
             (raw / f"{image_id}.jpg").unlink()
     print("done", split, counter, flush=True)
 
-pothole_xml = glob.glob("/kaggle/input/**/annotations/*.xml", recursive=True)
+pothole_xml = glob.glob(INPUT + "/**/annotations/*.xml", recursive=True)
 random.seed(7)
 random.shuffle(pothole_xml)
 for i, xml_file in enumerate(pothole_xml):
@@ -139,7 +144,7 @@ yaml_path = DS / "data.yaml"
 yaml_path.write_text(f"path: {DS}\ntrain: images/train\nval: images/val\nnames:\n" + "".join(f"  {i}: {n}\n" for i, n in enumerate(NAMES)))
 
 model = YOLO("yolo26n.pt")
-model.train(data=str(yaml_path), epochs=EPOCHS, imgsz=640, batch=64, device=[0, 1], workers=4,
+model.train(data=str(yaml_path), epochs=EPOCHS, imgsz=640, batch=64, device=DEVICE if len(DEVICE) > 1 else DEVICE[0], workers=4,
             project=str(WORK / "runs"), name="opensight", exist_ok=True, patience=20, cos_lr=True, close_mosaic=10)
 
 best = WORK / "runs/opensight/weights/best.pt"
