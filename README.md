@@ -19,3 +19,5 @@ The `ops` folder holds the scripts used to build on a server and run builds from
 ## License
 
 GNU Affero General Public License v3.0.
+
+The detection model weights are trained partly on the India Driving Dataset (https://idd.insaan.iiit.ac.in) and are for non-commercial use only. See MODEL_LICENSE.md.
