@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd /home/ec2-user/apps/opensight/ops/training
-M=$(command -v modal || ls /home/ec2-user/*/venv/bin/modal /home/ec2-user/*/*/venv/bin/modal /opt/*/venv/bin/modal 2>/dev/null | head -1)
+M=$(command -v modal || ls /home/ec2-user/*/venv/bin/modal /home/ec2-user/*/*/venv/bin/modal /opt/*/venv/bin/modal 2>/dev/null | head -1 || true)
 [ -n "$M" ] || { echo "modal CLI not found"; exit 1; }
 echo "modal: $M"
 P=/tmp/os_pothole

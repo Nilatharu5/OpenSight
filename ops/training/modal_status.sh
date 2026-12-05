@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-M=$(command -v modal || ls /home/ec2-user/*/venv/bin/modal /home/ec2-user/*/*/venv/bin/modal /opt/*/venv/bin/modal 2>/dev/null | head -1)
+M=$(command -v modal || ls /home/ec2-user/*/venv/bin/modal /home/ec2-user/*/*/venv/bin/modal /opt/*/venv/bin/modal 2>/dev/null | head -1 || true)
 grep -E "Epoch|all |EXPORTED|Error|error|done|chosen|Traceback" /home/ec2-user/opensight_models/modal_run.log | tail -6
 $M app list 2>/dev/null | grep -i opensight
 if $M volume ls opensight-train /out 2>/dev/null | grep -q tflite; then
