@@ -7,17 +7,20 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "ultralytics", "fiftyone", "tensorflow==2.19.0", "onnx2tf", "tf_keras"], check=False)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "ultralytics"], check=True)
 
-import fiftyone as fo
-import fiftyone.zoo as foz
-import fiftyone.utils.openimages as fouo
+import csv
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from ultralytics import YOLO
 
 WORK = Path("/kaggle/working")
-DS = Path("/kaggle/temp/opensight_ds")
+TMP = Path("/kaggle/temp")
+DS = TMP / "opensight_ds"
 PER_CLASS = int(os.environ.get("PER_CLASS", "2000"))
 EPOCHS = int(os.environ.get("EPOCHS", "80"))
+OI = "https://storage.googleapis.com/openimages"
+IMG = "https://open-images-dataset.s3.amazonaws.com"
 
 NAMES = ["person", "motorcycle", "bicycle", "car", "bus", "truck", "animal", "pole", "pothole", "door", "stairs", "bench", "traffic light"]
 OI_MAP = {
@@ -32,9 +35,26 @@ for split in ("train", "val"):
     (DS / "images" / split).mkdir(parents=True, exist_ok=True)
     (DS / "labels" / split).mkdir(parents=True, exist_ok=True)
 
-available = set(fouo.get_classes())
-oi_classes = [c for c in OI_MAP if c in available]
-print("Open Images classes used:", oi_classes, flush=True)
+
+def fetch(url, dest):
+    if not dest.exists():
+        for attempt in range(3):
+            try:
+                urllib.request.urlretrieve(url, dest)
+                return True
+            except Exception as error:
+                print("retry", url, error, flush=True)
+        return False
+    return True
+
+
+fetch(f"{OI}/v7/oidv7-class-descriptions-boxable.csv", TMP / "classes.csv")
+mid_to_name = {}
+with open(TMP / "classes.csv") as fh:
+    for row in csv.reader(fh):
+        if len(row) >= 2 and row[1] in OI_MAP:
+            mid_to_name[row[0]] = OI_MAP[row[1]]
+print("Open Images classes found:", len(mid_to_name), sorted(set(mid_to_name.values())), flush=True)
 
 counter = 0
 
@@ -50,24 +70,51 @@ def put(img_path, rows, split):
     (DS / "labels" / split / (stem + ".txt")).write_text("\n".join(rows) + "\n")
 
 
-for oi_split, split in (("train", "train"), ("validation", "val")):
-    n = PER_CLASS * len(oi_classes) if split == "train" else 300 * len(oi_classes)
-    ds = foz.load_zoo_dataset(
-        "open-images-v7", split=oi_split, label_types=["detections"], classes=oi_classes,
-        max_samples=n, shuffle=True, seed=7, dataset_name=f"oi_{oi_split}", only_matching=True,
-    )
-    for sample in ds:
-        dets = sample["ground_truth"].detections if sample["ground_truth"] else []
-        rows = []
-        for d in dets:
-            name = OI_MAP.get(d.label)
-            if name is None:
+SOURCES = {
+    "train": (f"{OI}/v6/oidv6-train-annotations-bbox.csv", "train", PER_CLASS),
+    "val": (f"{OI}/v5/validation-annotations-bbox.csv", "validation", max(150, PER_CLASS // 10)),
+}
+for split, (url, folder, per_class) in SOURCES.items():
+    ann = TMP / f"{split}_bbox.csv"
+    fetch(url, ann)
+    boxes = {}
+    with open(ann) as fh:
+        reader = csv.DictReader(fh)
+        for r in reader:
+            name = mid_to_name.get(r["LabelName"])
+            if name is None or r.get("IsGroupOf") == "1":
                 continue
-            x, y, w, h = d.bounding_box
-            rows.append(f"{NAMES.index(name)} {x + w / 2:.6f} {y + h / 2:.6f} {w:.6f} {h:.6f}")
-        put(sample.filepath, rows, split)
-    ds.delete()
-    print("done", oi_split, counter, flush=True)
+            boxes.setdefault(r["ImageID"], []).append((name, float(r["XMin"]), float(r["XMax"]), float(r["YMin"]), float(r["YMax"])))
+    ann.unlink()
+    random.seed(7)
+    ids = list(boxes)
+    random.shuffle(ids)
+    taken = {n: 0 for n in NAMES}
+    chosen = []
+    for image_id in ids:
+        present = {b[0] for b in boxes[image_id]}
+        if any(taken[n] < per_class for n in present):
+            chosen.append(image_id)
+            for n in present:
+                taken[n] += 1
+    print(split, "images chosen", len(chosen), taken, flush=True)
+    raw = TMP / f"raw_{split}"
+    raw.mkdir(exist_ok=True)
+
+    def grab(image_id):
+        dest = raw / f"{image_id}.jpg"
+        return image_id if fetch(f"{IMG}/{folder}/{image_id}.jpg", dest) else None
+
+    with ThreadPoolExecutor(32) as pool:
+        for image_id in pool.map(grab, chosen):
+            if image_id is None:
+                continue
+            rows = []
+            for name, x1, x2, y1, y2 in boxes[image_id]:
+                rows.append(f"{NAMES.index(name)} {(x1 + x2) / 2:.6f} {(y1 + y2) / 2:.6f} {x2 - x1:.6f} {y2 - y1:.6f}")
+            put(raw / f"{image_id}.jpg", rows, split)
+            (raw / f"{image_id}.jpg").unlink()
+    print("done", split, counter, flush=True)
 
 pothole_xml = glob.glob("/kaggle/input/**/annotations/*.xml", recursive=True)
 random.seed(7)
