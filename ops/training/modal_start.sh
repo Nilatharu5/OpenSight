@@ -2,8 +2,8 @@
 set -euo pipefail
 cd /home/ec2-user/apps/opensight/ops/training
 M=$(command -v modal || ls /home/ec2-user/*/venv/bin/modal /home/ec2-user/*/*/venv/bin/modal /opt/*/venv/bin/modal 2>/dev/null | head -1 || true)
-E=$(sudo -n grep -rlE --exclude-dir=venv --exclude=*.py "^(export )?MODAL_TOKEN_ID=" /opt/soundbot /etc/systemd/system 2>/dev/null | head -1 || true)
-if [ -n "$E" ]; then eval "$(sudo -n grep -hE "^(export )?MODAL_TOKEN_(ID|SECRET)=" "$E" | sed "s/^export //;s/^/export /")"; echo "modal token from $E"; else echo "modal token file not found"; fi
+export MODAL_CONFIG_PATH=/home/ec2-user/.modal.toml
+export MODAL_PROFILE=nilatharu5
 [ -n "$M" ] || { echo "modal CLI not found"; exit 1; }
 echo "modal: $M"
 P=/tmp/os_pothole
