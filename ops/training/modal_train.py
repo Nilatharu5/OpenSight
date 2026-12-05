@@ -1,5 +1,7 @@
 import os
 import subprocess
+import threading
+import time
 
 import modal
 
@@ -18,7 +20,21 @@ def train(code: str):
     with open("/tmp/run.py", "w") as fh:
         fh.write(code)
     env = dict(os.environ, NO_PIP="1", WORK_DIR="/vol/out", TMP_DIR="/tmp/work", INPUT_DIR="/vol/input", DEVICES="0")
-    result = subprocess.run(["python", "/tmp/run.py"], env=env).returncode
+    env["DS_DIR"] = "/vol/ds"
+    proc = subprocess.Popen(["python", "/tmp/run.py"], env=env)
+    stop = threading.Event()
+
+    def saver():
+        while not stop.wait(300):
+            try:
+                vol.commit()
+            except Exception as error:
+                print("commit failed", error, flush=True)
+
+    thread = threading.Thread(target=saver, daemon=True)
+    thread.start()
+    result = proc.wait()
+    stop.set()
     vol.commit()
     if result != 0:
         raise SystemExit(result)
