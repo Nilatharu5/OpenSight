@@ -17,3 +17,4 @@ app/opensight_upload_key.txt
 
 
 ops/*.log
+__pycache__/
